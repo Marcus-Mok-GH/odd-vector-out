@@ -1,0 +1,597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Odd Vector Out — the word-game played with embeddings</title>
+<meta name="description" content="Five words. Four form a tight cluster in embedding space; one is exiled. Spot the odd vector out — the answer is computed live from real Pollinations embedding vectors, then revealed on a PCA map." />
+<script src="https://unpkg.com/@pollinations/ui@0.1.0-alpha.20/dist/connect.js"></script>
+<style>
+  :root{
+    --bg:#10131f; --panel:#1a1f33; --panel2:#232945; --ink:#eef0ff; --muted:#a7add1;
+    --accent:#8b7cf6; --accent2:#b7aaff; --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+    --line:#39406b; --radius:16px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+  header,main,footer{max-width:980px;margin:0 auto;padding-left:20px;padding-right:20px}
+  header{padding-top:22px}
+  h1{margin:0 0 4px;font-size:1.9rem}
+  h1 .ov{color:var(--accent2)}
+  .sub{color:var(--muted);margin:0 0 14px;max-width:72ch}
+  polli-connect{display:block;margin:10px 0 4px}
+  main{padding-top:8px;padding-bottom:36px}
+  section{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:18px}
+  h2{margin:0 0 6px;font-size:1.15rem}
+  .hint,.note{color:var(--muted);font-size:.92rem}
+  .hint{margin:0 0 12px}
+  button{background:var(--accent);color:#141026;border:0;border-radius:12px;padding:11px 18px;font-size:1rem;font-weight:650;cursor:pointer}
+  button:hover{background:var(--accent2)}
+  button:disabled{opacity:.55;cursor:wait}
+  button.secondary{background:transparent;border:1px solid var(--accent);color:var(--accent2)}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--muted)}
+  button.danger{background:transparent;border:1px solid var(--bad);color:var(--bad)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px}
+  input[type="text"]{flex:1;min-width:220px;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:#0c0f1c;color:var(--ink);font:inherit}
+  select{padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:#0c0f1c;color:var(--ink);font:inherit}
+  #status{margin-top:10px;font-size:.95rem;min-height:1.4em}
+  #status.error{color:#fca5a5}
+  #status.ok{color:var(--ok)}
+  .hud{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  .hud .stat{flex:1;min-width:110px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:10px 14px;text-align:center}
+  .hud .stat .n{font-size:1.35rem;font-weight:800;color:var(--accent2)}
+  .hud .stat .l{font-size:.78rem;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .timerbar{height:8px;background:#0c0f1c;border:1px solid var(--line);border-radius:99px;overflow:hidden;margin-bottom:16px}
+  .timerbar > div{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:100%;transition:width .1s linear}
+  .timerbar.low > div{background:var(--bad)}
+  .words{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .word-btn{position:relative;background:var(--panel2);border:2px solid var(--line);color:var(--ink);border-radius:14px;padding:18px 10px 14px;font-size:1.25rem;font-weight:700;text-align:center;min-height:78px}
+  .word-btn:hover:not(:disabled){border-color:var(--accent2);background:#2b3257}
+  .word-btn .k{position:absolute;top:6px;left:10px;font-size:.72rem;color:var(--muted);font-weight:600}
+  .word-btn.correct{border-color:var(--ok);background:#123324;color:#a7f3d0}
+  .word-btn.wrong{border-color:var(--bad);background:#3a1620;color:#fecaca}
+  .word-btn.faded{opacity:.45}
+  .verdict-card{border:2px solid var(--accent);border-radius:14px;padding:16px 18px;background:#171b30;margin-top:16px}
+  .verdict-card h3{margin:0 0 6px;color:var(--accent2)}
+  .verdict-card .big{font-size:1.5rem;font-weight:800}
+  .verdict-card p{margin:6px 0 0;color:var(--muted)}
+  .verdict-card p b{color:var(--ink)}
+  .bar-row{display:grid;grid-template-columns:130px 1fr 64px;gap:10px;align-items:center;margin-top:7px;font-size:.92rem}
+  .bar-row .track{height:14px;background:#0c0f1c;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+  .bar-row .fill{height:100%;background:var(--accent)}
+  .bar-row.outlier .fill{background:var(--bad)}
+  .bar-row.outlier .bw{color:var(--bad);font-weight:700}
+  .bar-row .v{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+  canvas.map{width:100%;height:auto;background:#0c0f1c;border:1px solid var(--line);border-radius:12px;display:block}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.88rem;color:var(--muted);margin-top:8px}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;vertical-align:-1px;margin-right:5px}
+  .hidden{display:none!important}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .chip{border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:.88rem;color:var(--muted)}
+  .chip b{color:var(--ink)}
+  footer{padding-bottom:26px;color:var(--muted);font-size:.9rem}
+  a{color:var(--accent2)}
+</style>
+</head>
+<body>
+<header>
+  <h1>🧭 <span class="ov">Odd Vector Out</span> — the embeddings game</h1>
+  <p class="sub">Five words appear. Four of them huddle together in embedding space; one has been exiled. There is no answer key — the Pollinations embedding model computes every word's vector live, and geometry decides which word is the outlier. Spot it, and the map will show you the truth.</p>
+  <polli-connect budget="5" expiry="7"></polli-connect>
+  <p class="note">Sign-in is Pollinations Pay: each round embeds its words with <code>openai/text-embedding-3-small</code> from your own balance (a round costs a tiny fraction of a pollen — the default experience runs on quest credit). No sign-in? The clearly-labelled demo mode below plays offline with seeded stand-in vectors.</p>
+</header>
+
+<main>
+  <section aria-labelledby="game-h">
+    <h2 id="game-h">The lineup</h2>
+    <p class="hint">Four words belong together <em>by meaning</em> — the way the embedding model sees it. One doesn't. Click the exile before the timer runs out. Scoring is geometric: the true outlier is worth the most, near-outliers earn partial credit, and picking a word deep inside the cluster earns nothing.</p>
+
+    <div class="hud">
+      <div class="stat"><div class="n" id="hud-score">0</div><div class="l">Score</div></div>
+      <div class="stat"><div class="n" id="hud-round">–</div><div class="l">Round</div></div>
+      <div class="stat"><div class="n" id="hud-streak">0</div><div class="l">Streak</div></div>
+      <div class="stat"><div class="n" id="hud-best">0</div><div class="l">Best streak</div></div>
+    </div>
+    <div class="timerbar" id="timerbar" aria-hidden="true"><div id="timerfill"></div></div>
+
+    <div class="words" id="words" role="group" aria-label="Word choices"></div>
+
+    <div id="reveal" class="hidden">
+      <div class="verdict-card" id="verdict-card"></div>
+      <h3 style="margin:18px 0 6px">How close was each word to the others?</h3>
+      <p class="hint" style="margin-bottom:4px">Mean cosine similarity to the other four words. The lowest bar is the exile — geometry's verdict.</p>
+      <div id="bars"></div>
+      <h3 style="margin:18px 0 6px">The map (PCA of the five vectors)</h3>
+      <p class="hint" style="margin-bottom:8px">Each word plotted on the first two principal components of its own embedding. The cross is the cluster's centre of mass.</p>
+      <canvas class="map" id="map" width="880" height="460"></canvas>
+      <div class="legend">
+        <span><span class="dot" style="background:#8b7cf6"></span>In the cluster</span>
+        <span><span class="dot" style="background:#f87171"></span>The exile (true outlier)</span>
+        <span><span class="dot" style="background:#f7f3ea"></span>Cluster centre</span>
+      </div>
+    </div>
+
+    <div class="row">
+      <button id="new-game">▶ New 10-round game</button>
+      <button id="next-round" class="secondary hidden">Next round →</button>
+      <button id="ai-lineup" class="ghost">✨ AI-invented lineup</button>
+      <label class="hint" style="margin:0">Model
+        <select id="model-sel" aria-label="Embedding model">
+          <option value="openai/text-embedding-3-small" selected>text-embedding-3-small (default)</option>
+          <option value="openai/text-embedding-3-large">text-embedding-3-large</option>
+          <option value="cohere/embed-v5.0-fast">cohere embed-v5.0-fast</option>
+        </select>
+      </label>
+    </div>
+    <div class="chips" id="meta-chips"></div>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="how-h">
+    <h2 id="how-h">How the game works</h2>
+    <p class="hint">Every word is sent to <code>POST /v1/embeddings</code> on Pollinations. The game then scores each word by its mean cosine similarity to the other four: the most dissimilar word is the exile, and your points depend on how outlying your pick really was (rank 1 = 100 pts, then 40 / 15 / 5 / 0, plus a speed bonus for a correct pick and a streak bonus). The scatter map is a PCA projection (Jacobi eigen-decomposition of the 5×5 Gram matrix) computed in your browser — no other backend is involved.</p>
+    <p class="hint">Curated lineups are just word lists: the answer is always recomputed from the live vectors, so if the model disagrees with our intentions, the model wins — that is the game. AI-invented lineups ask a chat model for five words plus its intended exile; the vectors still have the final say, and the reveal tells you when they overruled the AI.</p>
+    <p class="hint">Try building your own exile: after a reveal, press <em>AI-invented lineup</em> and describe a trap (four fruits and a …). Or just play a 10-round game and chase the streak.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Odd Vector Out — a game played with embeddings (quest #23936). Built on <a href="https://pollinations.ai/?ref=odd-vector-out">Pollinations</a> embeddings via Pollinations Pay; runs entirely in the browser. <a href="https://github.com/Marcus-Mok-GH/odd-vector-out">Source on GitHub</a>.</p>
+  <a href="https://pollinations.ai/?ref=badge"><img src="https://raw.githubusercontent.com/pollinations/pollinations/main/packages/ui/src/brand/badge-made-with.svg" alt="Made with pollinations.ai" height="28" /></a>
+</footer>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const CHAT_MODEL = "openai/gpt-5.4-nano"; // not paid-only
+const ROUND_MS = 20000;
+const RANK_POINTS = [100, 40, 15, 5, 0];
+
+// Curated lineups: {theme, words[5], exileIndex (intended — vectors still decide)}
+const SETS = [
+  { theme: "Fruit bowl, mostly", words: ["apple","banana","orange","grape","hammer"], exile: 4 },
+  { theme: "Ocean neighbours", words: ["wave","tide","shore","current","desert"], exile: 4 },
+  { theme: "Kitchen crew", words: ["spoon","fork","knife","ladle","telescope"], exile: 4 },
+  { theme: "Sky things", words: ["cloud","rain","thunder","breeze","volcano"], exile: 4 },
+  { theme: "Four-legged friends", words: ["dog","cat","horse","sheep","eagle"], exile: 4 },
+  { theme: "On the move", words: ["bicycle","train","airplane","ship","sandwich"], exile: 4 },
+  { theme: "Money matters", words: ["coin","banknote","wallet","piggy bank","tulip"], exile: 4 },
+  { theme: "Night sounds", words: ["owl","cricket","wolf","whisper","thunderstorm"], exile: 3 },
+  { theme: "Sweet things", words: ["chocolate","honey","caramel","sugar","lemon"], exile: 4 },
+  { theme: "In the garden", words: ["rose","tulip","daisy","oak","tractor"], exile: 4 },
+  { theme: "Water world", words: ["river","lake","stream","waterfall","mountain"], exile: 4 },
+  { theme: "Making music", words: ["piano","violin","trumpet","drum","paintbrush"], exile: 4 },
+  { theme: "Winter day", words: ["snowflake","icicle","frost","blizzard","sunglasses"], exile: 4 },
+  { theme: "Creepy crawlies", words: ["spider","ant","beetle","worm","butterfly"], exile: 4 },
+  { theme: "Around the house", words: ["sofa","lamp","bookshelf","curtain","bicycle"], exile: 4 },
+  { theme: "Bright ideas", words: ["lantern","candle","flashlight","sunbeam","mirror"], exile: 4 },
+  { theme: "Farm life", words: ["barn","tractor","fence","haystack","submarine"], exile: 4 },
+  { theme: "By the sea", words: ["seashell","anchor","lighthouse","sailboat","cactus"], exile: 4 },
+  { theme: "Fast food?", words: ["burger","pizza","fries","shake","salad"], exile: 4 },
+  { theme: "Bookish things", words: ["novel","poem","chapter","bookmark","rocket"], exile: 4 },
+  { theme: "Flying things", words: ["kite","balloon","airplane","drone","submarine"], exile: 4 },
+  { theme: "Soft and squishy", words: ["pillow","blanket","mattress","cushion","pebble"], exile: 4 },
+];
+
+const state = {
+  words: [], vectors: null, sims: null, meanSim: null, ranking: null,
+  answerIdx: -1, picked: -1, roundStart: 0, timer: null, deadline: 0,
+  score: 0, round: 0, totalRounds: 0, streak: 0, bestStreak: 0,
+  demo: true, intendedExile: -1, theme: "", source: "curated",
+  busy: false, gameOver: false,
+};
+
+const statusEl = $("#status");
+function setStatus(msg, kind = "") { statusEl.textContent = msg; statusEl.className = kind; }
+function need(cond, msg) { if (!cond) throw new Error(msg); }
+function key() { const c = document.querySelector("polli-connect"); return c && c.apiKey; }
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function shuffle(a) { const x = a.slice(); for (let i = x.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [x[i], x[j]] = [x[j], x[i]]; } return x; }
+
+// ---------- vector math ----------
+function cosine(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+  const d = Math.sqrt(na * nb);
+  return d > 0 ? dot / d : 0;
+}
+function analyse(vectors) {
+  const n = vectors.length;
+  const sims = vectors.map((v, i) => vectors.map((w, j) => (i === j ? 1 : cosine(v, w))));
+  const meanSim = sims.map((row, i) => row.reduce((s, v, j) => s + (j === i ? 0 : v), 0) / (n - 1));
+  // ranking: index 0 = most outlying (lowest mean similarity)
+  const ranking = meanSim.map((_, i) => i).sort((a, b) => meanSim[a] - meanSim[b]);
+  return { sims, meanSim, ranking };
+}
+
+// Jacobi eigen-decomposition for symmetric matrix (for PCA via Gram matrix)
+function jacobiEigen(Ain, iters = 100) {
+  const n = Ain.length;
+  const A = Ain.map((r) => r.slice());
+  const V = Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => (i === j ? 1 : 0)));
+  for (let sweep = 0; sweep < iters; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += A[p][q] * A[p][q];
+    if (off < 1e-14) break;
+    for (let p = 0; p < n - 1; p++) {
+      for (let q = p + 1; q < n; q++) {
+        if (Math.abs(A[p][q]) < 1e-12) continue;
+        const theta = 0.5 * Math.atan2(2 * A[p][q], A[q][q] - A[p][p]);
+        const c = Math.cos(theta), s = Math.sin(theta);
+        for (let k = 0; k < n; k++) {
+          const akp = A[k][p], akq = A[k][q];
+          A[k][p] = c * akp - s * akq; A[k][q] = s * akp + c * akq;
+        }
+        for (let k = 0; k < n; k++) {
+          const apk = A[p][k], aqk = A[q][k];
+          A[p][k] = c * apk - s * aqk; A[q][k] = s * apk + c * aqk;
+        }
+        for (let k = 0; k < n; k++) {
+          const vkp = V[k][p], vkq = V[k][q];
+          V[k][p] = c * vkp - s * vkq; V[k][q] = s * vkp + c * vkq;
+        }
+      }
+    }
+  }
+  const vals = A.map((_, i) => A[i][i]);
+  const order = vals.map((v, i) => i).sort((a, b) => vals[b] - vals[a]);
+  return { values: order.map((i) => vals[i]), vectors: order.map((i) => V.map((row) => row[i])) };
+}
+function pca2(vectors) {
+  const n = vectors.length, d = vectors[0].length;
+  const mean = new Array(d).fill(0);
+  vectors.forEach((v) => v.forEach((x, i) => { mean[i] += x / n; }));
+  const centred = vectors.map((v) => v.map((x, i) => x - mean[i]));
+  // Gram matrix (n x n): G = X X^T ; coords = sqrt(eigenvalue) * eigenvector
+  const G = centred.map((a) => centred.map((b) => a.reduce((s, x, i) => s + x * b[i], 0)));
+  const { values, vectors: evecs } = jacobiEigen(G);
+  const coords = vectors.map((_, i) => [0, 1].map((k) => (values[k] > 0 ? Math.sqrt(values[k]) * evecs[k][i] : 0)));
+  return { coords, varExplained: [values[0] || 0, values[1] || 0] };
+}
+
+// ---------- demo (offline) vectors ----------
+// Deterministic pseudo-vectors: intended exile far from a tight cluster.
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function mulberry(seed) { let t = seed >>> 0; return () => { t += 0x6D2B79F5; let r = Math.imul(t ^ (t >>> 15), 1 | t); r ^= r + Math.imul(r ^ (r >>> 7), 61 | r); return ((r ^ (r >>> 14)) >>> 0) / 4294967296; }; }
+function demoVectors(words, exileIdx) {
+  const D = 64;
+  const seed = hashStr(words.join("|"));
+  const rnd = mulberry(seed);
+  const centre = Array.from({ length: D }, () => rnd() * 2 - 1);
+  const exileDir = Array.from({ length: D }, () => rnd() * 2 - 1);
+  return words.map((w, i) => {
+    const r = mulberry(hashStr(w + "::" + seed));
+    const v = Array.from({ length: D }, (_, k) => centre[k] + (r() * 2 - 1) * 0.16 + (i === exileIdx ? exileDir[k] * 1.5 : 0));
+    const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
+    return v.map((x) => x / norm);
+  });
+}
+
+// ---------- Pollinations calls ----------
+async function embedWords(words) {
+  const model = $("#model-sel").value;
+  needKey();
+  const res = await fetch("https://gen.pollinations.ai/v1/embeddings", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key()}` },
+    body: JSON.stringify({ model, input: words }),
+    signal: AbortSignal.timeout(60000),
+  });
+  need(res.ok, `Embeddings returned ${res.status}. Check your connection and balance, then try again.`);
+  const j = await res.json();
+  const data = (j.data || []).slice().sort((a, b) => a.index - b.index);
+  need(data.length === words.length && data.every((d) => Array.isArray(d.embedding)), "The embedding model returned nothing usable — try again.");
+  return data.map((d) => d.embedding.map(Number));
+}
+function needKey() { need(key(), "Connect your Pollinations account at the top of the page first (sign-in is Pollinations Pay — you pay from your own balance). Demo mode below needs no sign-in."); }
+
+async function chatJson(messages) {
+  const res = await fetch("https://gen.pollinations.ai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key()}` },
+    body: JSON.stringify({ model: CHAT_MODEL, messages, response_format: { type: "json_object" } }),
+    signal: AbortSignal.timeout(120000),
+  });
+  need(res.ok, `Model returned ${res.status}. Check your connection and balance, then try again.`);
+  const j = await res.json();
+  const content = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+  need(content, "The model returned nothing usable — try again.");
+  return JSON.parse(content);
+}
+
+// ---------- HUD / timer ----------
+function updateHud() {
+  $("#hud-score").textContent = state.score;
+  $("#hud-round").textContent = state.totalRounds ? `${state.round} / ${state.totalRounds}` : (state.round ? String(state.round) : "–");
+  $("#hud-streak").textContent = state.streak;
+  $("#hud-best").textContent = state.bestStreak;
+}
+function stopTimer() { if (state.timer) { clearInterval(state.timer); state.timer = null; } }
+function startTimer() {
+  stopTimer();
+  state.deadline = Date.now() + ROUND_MS;
+  const bar = $("#timerbar"), fill = $("#timerfill");
+  bar.classList.remove("low");
+  state.timer = setInterval(() => {
+    const left = Math.max(0, state.deadline - Date.now());
+    fill.style.width = (left / ROUND_MS * 100).toFixed(1) + "%";
+    bar.classList.toggle("low", left < 5000);
+    if (left <= 0) { stopTimer(); if (state.picked < 0 && state.vectors) reveal(-1); }
+  }, 100);
+}
+
+// ---------- round flow ----------
+function renderWords() {
+  const box = $("#words");
+  box.innerHTML = "";
+  state.words.forEach((w, i) => {
+    const b = document.createElement("button");
+    b.className = "word-btn";
+    b.type = "button";
+    b.innerHTML = `<span class="k">${i + 1}</span>${escapeHtml(w)}`;
+    b.addEventListener("click", () => pick(i));
+    box.appendChild(b);
+  });
+}
+function setMetaChips() {
+  const mode = state.demo ? "Demo vectors (offline stand-ins)" : `Live · ${$("#model-sel").value}`;
+  $("#meta-chips").innerHTML = [
+    ["Lineup", state.theme || "—"],
+    ["Source", state.source === "ai" ? "AI-invented" : "Curated"],
+    ["Vectors", mode],
+  ].map(([k, v]) => `<span class="chip">${escapeHtml(k)}: <b>${escapeHtml(v)}</b></span>`).join("");
+}
+
+async function startRound(set) {
+  if (state.busy) return;
+  state.busy = true;
+  stopTimer();
+  state.picked = -1; state.gameOver = false;
+  $("#reveal").classList.add("hidden");
+  $("#next-round").classList.add("hidden");
+  $("#timerfill").style.width = "100%";
+  $("#timerbar").classList.remove("low");
+
+  // Shuffle display order; track intended exile position.
+  const order = shuffle(set.words.map((_, i) => i));
+  const words = order.map((i) => set.words[i]);
+  const intended = order.indexOf(set.exile);
+  state.words = words; state.intendedExile = intended;
+  state.theme = set.theme; state.source = set.source || "curated";
+  renderWords();
+  document.querySelectorAll(".word-btn").forEach((b) => { b.disabled = true; });
+  setMetaChips();
+
+  try {
+    let vectors;
+    if (key()) {
+      state.demo = false;
+      setStatus("Embedding the five words…");
+      vectors = await embedWords(words);
+    } else {
+      state.demo = true;
+      setStatus("No sign-in yet — playing in demo mode with seeded stand-in vectors. Sign in at the top for real embeddings.");
+      await new Promise((r) => setTimeout(r, 350));
+      vectors = demoVectors(words, intended);
+    }
+    const { sims, meanSim, ranking } = analyse(vectors);
+    state.vectors = vectors; state.sims = sims; state.meanSim = meanSim; state.ranking = ranking;
+    state.answerIdx = ranking[0];
+    setMetaChips();
+    document.querySelectorAll(".word-btn").forEach((b) => { b.disabled = false; });
+    state.roundStart = Date.now();
+    startTimer();
+    setStatus(state.demo ? "Demo round: which word is exiled?" : "Which word is exiled from the cluster?", "ok");
+    updateHud();
+  } catch (e) {
+    setStatus(e.message || "Could not start the round.", "error");
+    state.vectors = null;
+  } finally {
+    state.busy = false;
+  }
+}
+
+function pick(i) {
+  if (state.picked >= 0 || !state.vectors || state.busy) return;
+  reveal(i);
+}
+
+function reveal(pickedIdx) {
+  stopTimer();
+  state.picked = pickedIdx;
+  const elapsed = pickedIdx >= 0 ? Math.max(0, Date.now() - state.roundStart) : ROUND_MS;
+  const rank = pickedIdx >= 0 ? state.ranking.indexOf(pickedIdx) : -1;
+  const correct = pickedIdx === state.answerIdx;
+  let pts = rank >= 0 ? RANK_POINTS[rank] : 0;
+  const speedBonus = correct ? Math.max(0, Math.round(20 * (1 - elapsed / ROUND_MS))) : 0;
+  pts += speedBonus;
+
+  if (correct) {
+    state.streak += 1;
+    state.bestStreak = Math.max(state.bestStreak, state.streak);
+    const streakBonus = state.streak >= 3 ? 10 * (state.streak - 2) : 0;
+    pts += streakBonus;
+    state.score += pts;
+  } else {
+    state.streak = 0;
+    state.score += pts; // partial credit still counts
+  }
+  updateHud();
+
+  // Word button states
+  document.querySelectorAll(".word-btn").forEach((b, i) => {
+    b.disabled = true;
+    if (i === state.answerIdx) b.classList.add("correct");
+    else if (i === pickedIdx) b.classList.add("wrong");
+    else b.classList.add("faded");
+  });
+
+  // Verdict text
+  const answerWord = state.words[state.answerIdx];
+  const overruled = state.intendedExile >= 0 && state.intendedExile !== state.answerIdx;
+  let headline, detail;
+  if (pickedIdx < 0) {
+    headline = `⏰ Time! The exile was “${escapeHtml(answerWord)}”.`;
+    detail = `No pick, no points — but look at the geometry below.`;
+  } else if (correct) {
+    headline = `🎯 Exiled correctly: “${escapeHtml(answerWord)}” (+${pts} pts)`;
+    detail = speedBonus > 0 ? `Includes a +${speedBonus} speed bonus. ` : "";
+    detail += state.streak >= 3 ? `Streak bonus included — ${state.streak} in a row.` : `Streak: ${state.streak}.`;
+  } else {
+    headline = `❌ Not quite — the exile is “${escapeHtml(answerWord)}”.`;
+    detail = pts > 0
+      ? `Your pick “${escapeHtml(state.words[pickedIdx])}” was the ${["", "2nd", "3rd", "4th", "5th"][rank]} most outlying word, so it earns +${pts} partial credit.`
+      : `Your pick “${escapeHtml(state.words[pickedIdx])}” sits deep inside the cluster — no points.`;
+  }
+  if (overruled) {
+    detail += ` Note: the lineup intended “${escapeHtml(state.words[state.intendedExile])}” as the exile, but the live vectors overruled it — the model has the final say.`;
+  }
+  $("#verdict-card").innerHTML = `<h3>Verdict</h3><div class="big">${headline}</div><p>${detail}</p>`;
+
+  // Bars: mean similarity, ascending (most outlying first)
+  const sorted = state.ranking.map((wi) => ({ wi, v: state.meanSim[wi] }));
+  const minV = Math.min(...sorted.map((s) => s.v)), maxV = Math.max(...sorted.map((s) => s.v));
+  const span = (maxV - minV) || 1;
+  $("#bars").innerHTML = sorted.map(({ wi, v }) => {
+    const pct = 12 + 88 * ((v - minV) / span);
+    const isOut = wi === state.answerIdx;
+    return `<div class="bar-row${isOut ? " outlier" : ""}">
+      <span class="bw">${escapeHtml(state.words[wi])}${isOut ? " · exile" : ""}</span>
+      <span class="track"><span class="fill" style="display:block;width:${pct.toFixed(1)}%"></span></span>
+      <span class="v">${v.toFixed(3)}</span></div>`;
+  }).join("");
+
+  // PCA map
+  drawMap();
+  $("#reveal").classList.remove("hidden");
+
+  // Next-step buttons
+  if (state.totalRounds && state.round >= state.totalRounds) {
+    setStatus(`Game over — final score ${state.score} over ${state.totalRounds} rounds. Best streak ${state.bestStreak}. Press “New 10-round game” to run it back.`, "ok");
+    $("#next-round").classList.add("hidden");
+  } else {
+    $("#next-round").classList.remove("hidden");
+    setStatus(correct ? "Correct. Next round when you're ready." : "See the map, then continue.", "");
+  }
+}
+
+function drawMap() {
+  const cv = $("#map"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, pad = 56;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#0c0f1c"; ctx.fillRect(0, 0, W, H);
+  // grid
+  ctx.strokeStyle = "rgba(139,124,246,0.16)"; ctx.lineWidth = 1;
+  for (let i = 1; i < 6; i++) {
+    const x = pad + (W - 2 * pad) * i / 6, y = pad + (H - 2 * pad) * i / 6;
+    ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke();
+  }
+  const { coords } = pca2(state.vectors);
+  const xs = coords.map((c) => c[0]), ys = coords.map((c) => c[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const sx = maxX - minX || 1, sy = maxY - minY || 1;
+  const margin = 0.22;
+  const px = (x) => pad + (W - 2 * pad) * (((x - minX) / sx) * (1 - 2 * margin) + margin);
+  const py = (y) => (H - pad) - (H - 2 * pad) * (((y - minY) / sy) * (1 - 2 * margin) + margin);
+  const pts = coords.map((c) => [px(c[0]), py(c[1])]);
+
+  // centroid of the cluster (all but exile) + cross
+  const cluster = pts.filter((_, i) => i !== state.answerIdx);
+  const cx = cluster.reduce((s, p) => s + p[0], 0) / cluster.length;
+  const cy = cluster.reduce((s, p) => s + p[1], 0) / cluster.length;
+  ctx.strokeStyle = "#f7f3ea"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(cx - 11, cy); ctx.lineTo(cx + 11, cy); ctx.moveTo(cx, cy - 11); ctx.lineTo(cx, cy + 11); ctx.stroke();
+  // dashed link from exile to centroid
+  ctx.strokeStyle = "rgba(248,113,113,0.75)"; ctx.setLineDash([6, 5]); ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(pts[state.answerIdx][0], pts[state.answerIdx][1]); ctx.lineTo(cx, cy); ctx.stroke();
+  ctx.setLineDash([]);
+
+  pts.forEach((p, i) => {
+    const isOut = i === state.answerIdx;
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], isOut ? 15 : 12, 0, Math.PI * 2);
+    ctx.fillStyle = isOut ? "#f87171" : "#8b7cf6";
+    ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = "#0c0f1c"; ctx.stroke();
+    ctx.fillStyle = "#10131f";
+    ctx.font = "800 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), p[0], p[1] + 1);
+    // label with leader offset away from centre
+    const dx = p[0] - W / 2, dy = p[1] - H / 2;
+    const len = Math.hypot(dx, dy) || 1;
+    const lx = p[0] + dx / len * 30, ly = p[1] + dy / len * 30;
+    ctx.fillStyle = isOut ? "#fca5a5" : "#eef0ff";
+    ctx.font = "700 17px system-ui, sans-serif";
+    ctx.textAlign = lx < p[0] - 4 ? "right" : (lx > p[0] + 4 ? "left" : "center");
+    ctx.fillText(state.words[i], lx, ly);
+  });
+  ctx.fillStyle = "rgba(167,173,209,0.85)";
+  ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+  ctx.fillText("PC1 →", pad, H - 14);
+  ctx.textAlign = "right";
+  ctx.fillText("↑ PC2", W - pad, pad - 8);
+}
+
+// ---------- game modes ----------
+let curatedBag = [];
+function drawCuratedSet() {
+  if (!curatedBag.length) curatedBag = shuffle(SETS.map((_, i) => i));
+  return SETS[curatedBag.pop()];
+}
+
+$("#new-game").addEventListener("click", () => {
+  state.score = 0; state.round = 0; state.totalRounds = 10;
+  state.streak = 0; state.bestStreak = 0;
+  curatedBag = [];
+  updateHud();
+  nextCurated();
+});
+function nextCurated() {
+  state.round += 1;
+  updateHud();
+  startRound(drawCuratedSet());
+}
+$("#next-round").addEventListener("click", () => {
+  if (state.totalRounds && state.round >= state.totalRounds) return;
+  // Curated rounds are counted when they start (free-play AI rounds don't advance the count).
+  nextCurated();
+});
+
+$("#ai-lineup").addEventListener("click", async () => {
+  try {
+    needKey();
+    $("#ai-lineup").disabled = true;
+    setStatus("Asking the AI for a devious lineup…");
+    const d = await chatJson([
+      { role: "system", content: "You invent word-game lineups for an embeddings game called Odd Vector Out. Reply with JSON only: {\"theme\":\"short theme\",\"words\":[\"w1\",\"w2\",\"w3\",\"w4\",\"w5\"],\"exileIndex\":0}. Exactly 5 single words or short phrases. Four must belong tightly together BY MEANING (same category or tight semantic family); the fifth must be a convincing outsider that still sounds plausible at a glance. exileIndex is the 0-based position of the outsider in your list. Vary themes: animals, food, professions, weather, objects, places, actions. Avoid repeating obvious sets like fruits+hammer." },
+      { role: "user", content: "Invent one fresh lineup. Make the outsider sneaky but fair — a human should be able to reason it out, and the embedding model should mostly agree." },
+    ]);
+    const words = (Array.isArray(d.words) ? d.words : []).map((w) => String(w).trim()).filter(Boolean).slice(0, 5);
+    need(words.length === 5, "The AI's lineup came back unusable — try again.");
+    need(new Set(words.map((w) => w.toLowerCase())).size === 5, "The AI repeated a word — try again.");
+    let exile = Number(d.exileIndex);
+    if (!Number.isInteger(exile) || exile < 0 || exile > 4) exile = 4;
+    state.totalRounds = 0; state.round = 1; // free-play single round (score keeps accumulating)
+    updateHud();
+    await startRound({ theme: String(d.theme || "AI lineup"), words, exile, source: "ai" });
+  } catch (e) {
+    setStatus(e.message || "Could not invent a lineup.", "error");
+  } finally {
+    $("#ai-lineup").disabled = false;
+  }
+});
+
+// keyboard 1-5 picks
+document.addEventListener("keydown", (e) => {
+  if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 5) pick(n - 1);
+});
+
+// init: one free-play curated round so the page is instantly playable
+updateHud();
+state.round = 1;
+startRound(drawCuratedSet());
+</script>
+</body>
+</html>
